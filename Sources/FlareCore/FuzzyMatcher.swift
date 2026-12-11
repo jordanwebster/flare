@@ -21,7 +21,7 @@ public enum FuzzyMatcher {
         // Fast exact match check.
         if tLower == q {
             let count = target.count
-            return FuzzyMatch(score: 1000.0, indices: Array(0..<count))
+            return FuzzyMatch(score: 820.0, indices: Array(0..<count))
         }
 
         let qChars = Array(q)
@@ -35,7 +35,7 @@ public enum FuzzyMatcher {
         // Fast prefix match check (preserves exact sequential indices).
         if tLower.hasPrefix(q) {
             let tightness = Double(qLen) / Double(max(1, tLen))
-            let score = 620.0 + tightness * 180.0
+            let score = 680.0 + tightness * 100.0
             return FuzzyMatch(score: score, indices: Array(0..<qLen))
         }
 

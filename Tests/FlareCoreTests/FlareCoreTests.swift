@@ -127,6 +127,34 @@ final class FlareCoreTests: XCTestCase {
         XCTAssertEqual(results[0].item.path, "/Applications")
     }
 
+    func testShortPrefixAppRanksApplicationsAboveUnvisitedNestedAppDirs() {
+        var items = sampleItems()
+        items.append(SearchItem(
+            id: "dir:\(home)/source/herdr/src/app",
+            kind: .directory,
+            title: "app",
+            subtitle: "~/source/herdr/src/app",
+            path: "\(home)/source/herdr/src/app"
+        ))
+        items.append(SearchItem(
+            id: "dir:\(home)/source/opencode/packages/app",
+            kind: .directory,
+            title: "app",
+            subtitle: "~/source/opencode/packages/app",
+            path: "\(home)/source/opencode/packages/app"
+        ))
+
+        let store = FrecencyStore(storageURL: nil)
+        let ctx = SearchContext(home: home)
+        let results = SearchEngine.search(query: "App", items: items, frecency: store, context: ctx)
+        XCTAssertFalse(results.isEmpty)
+        XCTAssertEqual(results[0].item.path, "/Applications")
+
+        // Multi-token still jumps straight to the nested folder when targeted.
+        let nested = SearchEngine.search(query: "herdr app", items: items, frecency: store, context: ctx)
+        XCTAssertEqual(nested.first?.item.path, "\(home)/source/herdr/src/app")
+    }
+
     func testLightModeShowsActionFirstAndAppearanceSecond() {
         let store = FrecencyStore(storageURL: nil)
         let ctx = SearchContext(isDarkMode: true, home: home)

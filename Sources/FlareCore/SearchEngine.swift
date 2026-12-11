@@ -64,29 +64,42 @@ public enum SearchEngine {
             // without letting a weak substring beat an exact basename match).
             let rawFrecency = frecency.frecency(for: item.id, now: context.now)
             if rawFrecency > 0 {
-                total += min(180.0, log2(1.0 + rawFrecency) * 32.0)
+                total += min(220.0, log2(1.0 + rawFrecency) * 40.0)
             }
 
             // Optional filtered, log-scaled zoxide boost for directories.
+            let zBoost: Double
             if context.zoxideBoostEnabled, item.kind == .directory, let path = item.path {
-                total += frecency.zoxideBoost(forPath: path)
+                zBoost = frecency.zoxideBoost(forPath: path)
+                total += zBoost
+            } else {
+                zBoost = 0.0
             }
 
-            // Pinned core folders (~/Documents, /Applications, ~/Downloads, etc.) get a clean priority lift
-            // so e.g. "/Applications" beats "~/Applications" and "~/Documents" beats random nested "documents".
-            if item.isPinned {
-                total += 45.0
-            }
-
-            // Prefer shallower paths slightly among equal directory matches.
-            if item.kind == .directory, let path = item.path {
-                let depth = path.split(separator: "/").count
-                total -= Double(depth) * 2.0
+            // Structural prominence by kind so pinned core folders (/Applications, ~/Documents),
+            // apps, and Settings panes beat generic unvisited nested folders (like .../src/app).
+            switch item.kind {
+            case .directory:
+                if item.isPinned {
+                    total += 220.0
+                } else if let path = item.path {
+                    let abbrev = PathFormatting.abbreviateHome(path, home: context.home)
+                    // Depth relative to ~ or / (e.g. "~/source/amux" -> 3 parts, "~/source/herdr/src/app" -> 5 parts).
+                    let segments = abbrev.split(separator: "/").count
+                    let extraDepth = max(0, segments - 2)
+                    let isUnvisited = (rawFrecency == 0 && zBoost == 0)
+                    let perLevelPenalty: Double = isUnvisited ? 38.0 : 10.0
+                    total -= Double(extraDepth) * perLevelPenalty
+                }
+            case .app:
+                total += 160.0
+            case .settingsPane, .action:
+                total += 120.0
             }
 
             let isRunning = item.bundleIdentifier.map { context.runningBundleIDs.contains($0) } ?? false
             if isRunning {
-                total += 12.0
+                total += 25.0
             }
 
             let badge = badgeFor(item: item, isDarkMode: context.isDarkMode)
