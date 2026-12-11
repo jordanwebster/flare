@@ -7,7 +7,7 @@ cask "flare" do
   desc "Keyboard-first launcher for apps, folders, and system settings"
   homepage "https://github.com/jordanwebster/flare"
 
-  depends_on macos: ">= :sonoma"
+  depends_on macos: :sonoma
 
   app "Flare.app"
 
