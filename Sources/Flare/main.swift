@@ -19,7 +19,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             self?.hideLauncher()
         }
 
-        panel = LauncherPanel(contentRect: NSRect(x: 0, y: 0, width: 680, height: 420))
+        panel = LauncherPanel(contentRect: NSRect(x: 0, y: 0, width: Theme.panelWidth, height: 420))
         panel.contentViewController = viewController
         panel.onResignKey = { [weak self] in
             self?.hideLauncher()
@@ -89,9 +89,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if statusItem == nil {
             let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
             if let button = item.button {
-                let cfg = NSImage.SymbolConfiguration(pointSize: 13.5, weight: .medium)
-                button.image = NSImage(systemSymbolName: "flame.fill", accessibilityDescription: "Flare")?
-                    .withSymbolConfiguration(cfg)
+                button.image = FlareMark.templateImage(size: 17)
+                button.image?.accessibilityDescription = "Flare"
             }
             statusItem = item
         }

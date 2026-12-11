@@ -39,7 +39,7 @@ public final class LauncherPanel: NSPanel {
             ?? NSScreen.screens.first
         guard let visibleFrame = screen?.visibleFrame else { return }
 
-        let width: CGFloat = 680
+        let width = Theme.panelWidth
         let x = visibleFrame.origin.x + (visibleFrame.width - width) / 2.0
         // Anchor top edge at ~22% down from the top of the screen so growing/shrinking
         // results expand downward without the search bar jumping around!
@@ -54,5 +54,6 @@ public final class LauncherPanel: NSPanel {
         let top = current.origin.y + current.height
         let newY = top - height
         setFrame(NSRect(x: current.origin.x, y: round(newY), width: current.width, height: height), display: true)
+        invalidateShadow()
     }
 }

@@ -89,202 +89,152 @@ final class FlareSearchField: NSTextField {
 
 @MainActor
 final class ResultRowView: NSView {
-    private let highlightLayer = CALayer()
     private let iconView = NSImageView()
-    private let runningDot = NSView()
     private let titleLabel = NSTextField(labelWithString: "")
-    private let subtitleLabel = NSTextField(labelWithString: "")
-    private let kindBadge = NSTextField(labelWithString: "")
-    private let activePill = NSView()
-    private let activeLabel = NSTextField(labelWithString: "")
-    private let shortcutLabel = NSTextField(labelWithString: "")
+    private let detailLabel = NSTextField(labelWithString: "")
+    private let kindLabel = NSTextField(labelWithString: "")
+    private let shortcutCaps = KeycapsView()
+    private var isRunning = false
 
     var isSelected: Bool = false {
-        didSet { updateHighlight() }
+        didSet { needsDisplay = true }
+    }
+
+    /// While ⌘ is held, the kind label gives way to the row's ⌘-number shortcut.
+    var showsShortcut: Bool = false {
+        didSet {
+            let visible = showsShortcut && !shortcutCaps.keys.isEmpty
+            shortcutCaps.isHidden = !visible
+            kindLabel.isHidden = visible
+        }
     }
 
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
-        wantsLayer = true
         setupViews()
     }
 
     required init?(coder: NSCoder) { fatalError("init(coder:) not supported") }
 
     private func setupViews() {
-        highlightLayer.cornerRadius = 9
-        layer?.addSublayer(highlightLayer)
-
         iconView.imageScaling = .scaleProportionallyUpOrDown
-        iconView.translatesAutoresizingMaskIntoConstraints = false
-        addSubview(iconView)
-
-        runningDot.wantsLayer = true
-        runningDot.layer?.cornerRadius = 3
-        runningDot.layer?.backgroundColor = NSColor(calibratedRed: 0.98, green: 0.65, blue: 0.20, alpha: 1.0).cgColor
-        runningDot.translatesAutoresizingMaskIntoConstraints = false
-        runningDot.isHidden = true
-        addSubview(runningDot)
-
         titleLabel.font = .systemFont(ofSize: 14, weight: .medium)
+        detailLabel.font = .systemFont(ofSize: 12.5)
+        detailLabel.textColor = Theme.textSecondary
+        kindLabel.font = .systemFont(ofSize: 12)
+        kindLabel.textColor = Theme.textTertiary
+
         titleLabel.lineBreakMode = .byTruncatingTail
-        titleLabel.translatesAutoresizingMaskIntoConstraints = false
-        addSubview(titleLabel)
+        detailLabel.lineBreakMode = .byTruncatingMiddle
+        for label in [titleLabel, detailLabel] {
+            label.maximumNumberOfLines = 1
+            label.cell?.usesSingleLineMode = true
+        }
+        // Long names win space over their location; the location truncates first.
+        titleLabel.setContentCompressionResistancePriority(.init(740), for: .horizontal)
+        detailLabel.setContentCompressionResistancePriority(.init(250), for: .horizontal)
+        kindLabel.setContentCompressionResistancePriority(.required, for: .horizontal)
 
-        subtitleLabel.font = .systemFont(ofSize: 11.5, weight: .regular)
-        subtitleLabel.textColor = .secondaryLabelColor
-        subtitleLabel.lineBreakMode = .byTruncatingMiddle
-        subtitleLabel.translatesAutoresizingMaskIntoConstraints = false
-        addSubview(subtitleLabel)
-
-        activePill.wantsLayer = true
-        activePill.layer?.cornerRadius = 5
-        activePill.layer?.backgroundColor = NSColor(calibratedRed: 0.96, green: 0.62, blue: 0.16, alpha: 0.18).cgColor
-        activePill.translatesAutoresizingMaskIntoConstraints = false
-        activePill.isHidden = true
-        addSubview(activePill)
-
-        activeLabel.font = .systemFont(ofSize: 10.5, weight: .semibold)
-        activeLabel.textColor = NSColor(calibratedRed: 0.96, green: 0.66, blue: 0.22, alpha: 1.0)
-        activeLabel.translatesAutoresizingMaskIntoConstraints = false
-        activePill.addSubview(activeLabel)
-
-        kindBadge.font = .systemFont(ofSize: 11, weight: .regular)
-        kindBadge.textColor = .tertiaryLabelColor
-        kindBadge.alignment = .right
-        kindBadge.translatesAutoresizingMaskIntoConstraints = false
-        addSubview(kindBadge)
-
-        shortcutLabel.font = .monospacedSystemFont(ofSize: 10.5, weight: .medium)
-        shortcutLabel.textColor = .tertiaryLabelColor
-        shortcutLabel.alignment = .right
-        shortcutLabel.translatesAutoresizingMaskIntoConstraints = false
-        addSubview(shortcutLabel)
+        for v in [iconView, titleLabel, detailLabel, kindLabel, shortcutCaps] {
+            v.translatesAutoresizingMaskIntoConstraints = false
+            addSubview(v)
+        }
 
         NSLayoutConstraint.activate([
-            iconView.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 18),
+            iconView.leadingAnchor.constraint(equalTo: leadingAnchor, constant: Theme.gutter),
             iconView.centerYAnchor.constraint(equalTo: centerYAnchor),
-            iconView.widthAnchor.constraint(equalToConstant: 28),
-            iconView.heightAnchor.constraint(equalToConstant: 28),
+            iconView.widthAnchor.constraint(equalToConstant: Theme.iconSize),
+            iconView.heightAnchor.constraint(equalToConstant: Theme.iconSize),
 
-            runningDot.widthAnchor.constraint(equalToConstant: 6),
-            runningDot.heightAnchor.constraint(equalToConstant: 6),
-            runningDot.trailingAnchor.constraint(equalTo: iconView.trailingAnchor, constant: 1),
-            runningDot.bottomAnchor.constraint(equalTo: iconView.bottomAnchor, constant: 1),
+            titleLabel.leadingAnchor.constraint(equalTo: iconView.trailingAnchor, constant: Theme.iconGap),
+            titleLabel.centerYAnchor.constraint(equalTo: centerYAnchor),
 
-            titleLabel.leadingAnchor.constraint(equalTo: iconView.trailingAnchor, constant: 12),
-            titleLabel.topAnchor.constraint(equalTo: topAnchor, constant: 7),
-            titleLabel.trailingAnchor.constraint(lessThanOrEqualTo: activePill.leadingAnchor, constant: -8),
+            detailLabel.leadingAnchor.constraint(equalTo: titleLabel.trailingAnchor, constant: 8),
+            detailLabel.firstBaselineAnchor.constraint(equalTo: titleLabel.firstBaselineAnchor),
+            detailLabel.trailingAnchor.constraint(lessThanOrEqualTo: kindLabel.leadingAnchor, constant: -16),
 
-            subtitleLabel.leadingAnchor.constraint(equalTo: titleLabel.leadingAnchor),
-            subtitleLabel.topAnchor.constraint(equalTo: titleLabel.bottomAnchor, constant: 1),
-            subtitleLabel.trailingAnchor.constraint(lessThanOrEqualTo: kindBadge.leadingAnchor, constant: -10),
+            kindLabel.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -Theme.gutter),
+            kindLabel.firstBaselineAnchor.constraint(equalTo: titleLabel.firstBaselineAnchor),
 
-            shortcutLabel.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -18),
-            shortcutLabel.centerYAnchor.constraint(equalTo: centerYAnchor),
-            shortcutLabel.widthAnchor.constraint(greaterThanOrEqualToConstant: 22),
-
-            kindBadge.trailingAnchor.constraint(equalTo: shortcutLabel.leadingAnchor, constant: -8),
-            kindBadge.centerYAnchor.constraint(equalTo: centerYAnchor),
-
-            activePill.trailingAnchor.constraint(equalTo: kindBadge.leadingAnchor, constant: -8),
-            activePill.centerYAnchor.constraint(equalTo: centerYAnchor),
-            activeLabel.leadingAnchor.constraint(equalTo: activePill.leadingAnchor, constant: 6),
-            activeLabel.trailingAnchor.constraint(equalTo: activePill.trailingAnchor, constant: -6),
-            activeLabel.topAnchor.constraint(equalTo: activePill.topAnchor, constant: 2),
-            activeLabel.bottomAnchor.constraint(equalTo: activePill.bottomAnchor, constant: -2),
+            shortcutCaps.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -Theme.gutter),
+            shortcutCaps.centerYAnchor.constraint(equalTo: centerYAnchor),
         ])
     }
 
-    override func layout() {
-        super.layout()
-        CATransaction.begin()
-        CATransaction.setDisableActions(true)
-        highlightLayer.frame = bounds.insetBy(dx: 8, dy: 2)
-        CATransaction.commit()
+    override func draw(_ dirtyRect: NSRect) {
+        if isSelected {
+            Theme.selection.setFill()
+            NSBezierPath(roundedRect: bounds.insetBy(dx: 8, dy: 1), xRadius: 10, yRadius: 10).fill()
+        }
+        if isRunning {
+            // Same cue as the Dock: a dot beneath the icon of an open app.
+            Theme.textSecondary.setFill()
+            let midX = Theme.gutter + Theme.iconSize / 2
+            NSBezierPath(ovalIn: NSRect(x: midX - 1.5, y: 3.5, width: 3, height: 3)).fill()
+        }
     }
 
-    func configure(with result: SearchResult, rowIndex: Int, selected: Bool) {
+    func configure(with result: SearchResult, rowIndex: Int, selected: Bool, showsLocation: Bool, showsKind: Bool, showsShortcut: Bool) {
         iconView.image = IconCache.shared.icon(for: result.item)
-        runningDot.isHidden = !result.isRunning
-
-        titleLabel.attributedStringValue = highlightedTitle(
-            result.item.title,
-            indices: result.matchedTitleIndices
-        )
-        subtitleLabel.stringValue = result.item.subtitle
+        isRunning = result.isRunning
+        titleLabel.attributedStringValue = highlightedTitle(result.item.title, indices: result.matchedTitleIndices)
+        detailLabel.stringValue = showsLocation ? detail(for: result.item) : ""
 
         if let badge = result.badgeText {
-            activeLabel.stringValue = badge
-            activePill.isHidden = false
+            kindLabel.stringValue = badge
+            kindLabel.textColor = Theme.accent
+        } else if !showsKind {
+            kindLabel.stringValue = ""
         } else {
-            activePill.isHidden = true
+            kindLabel.textColor = Theme.textTertiary
+            switch result.item.kind {
+            case .app: kindLabel.stringValue = "App"
+            case .directory: kindLabel.stringValue = "Folder"
+            case .settingsPane: kindLabel.stringValue = "Settings"
+            case .action: kindLabel.stringValue = "Action"
+            }
         }
 
-        switch result.item.kind {
-        case .app: kindBadge.stringValue = "App"
-        case .directory: kindBadge.stringValue = "Folder"
-        case .settingsPane: kindBadge.stringValue = "Settings"
-        case .action: kindBadge.stringValue = "Action"
-        }
-
-        shortcutLabel.stringValue = rowIndex < 9 ? "⌘\(rowIndex + 1)" : ""
+        shortcutCaps.keys = rowIndex < 9 ? ["⌘", "\(rowIndex + 1)"] : []
+        self.showsShortcut = showsShortcut
         isSelected = selected
     }
 
-    private func updateHighlight() {
-        CATransaction.begin()
-        CATransaction.setDisableActions(true)
-        if isSelected {
-            let isDark = effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
-            if isDark {
-                highlightLayer.backgroundColor = NSColor.white.withAlphaComponent(0.11).cgColor
-                highlightLayer.borderColor = NSColor.white.withAlphaComponent(0.10).cgColor
-            } else {
-                highlightLayer.backgroundColor = NSColor.black.withAlphaComponent(0.07).cgColor
-                highlightLayer.borderColor = NSColor.black.withAlphaComponent(0.06).cgColor
-            }
-            highlightLayer.borderWidth = 0.5
-        } else {
-            highlightLayer.backgroundColor = NSColor.clear.cgColor
-            highlightLayer.borderWidth = 0
+    /// Only what the title and kind don't already say: where a folder lives, what an action does.
+    private func detail(for item: SearchItem) -> String {
+        switch item.kind {
+        case .app, .settingsPane:
+            return ""
+        case .action:
+            return item.subtitle
+        case .directory:
+            guard let path = item.path else { return "" }
+            let parent = PathFormatting.abbreviateHome((path as NSString).deletingLastPathComponent)
+            // "~" or "/" alone tells you nothing the name doesn't.
+            return ["~", "/", "/Users"].contains(parent) ? "" : parent
         }
-        CATransaction.commit()
     }
 
-    private func highlightedTitle(_ title: String, indices: [Int]) -> NSAttributedString {
-        let attr = NSMutableAttributedString(
-            string: title,
-            attributes: [
-                .font: NSFont.systemFont(ofSize: 14, weight: .medium),
-                .foregroundColor: NSColor.labelColor,
-            ]
-        )
-        guard !indices.isEmpty else { return attr }
-
-        let accent = NSColor(calibratedRed: 0.98, green: 0.64, blue: 0.20, alpha: 1.0)
-        let boldFont = NSFont.systemFont(ofSize: 14, weight: .semibold)
-        let chars = Array(title)
-
-        // Map character indices safely to UTF-16 NSRanges.
-        var utf16Offset = 0
-        var offsets: [Int] = []
-        offsets.reserveCapacity(chars.count)
-        for ch in chars {
-            offsets.append(utf16Offset)
-            utf16Offset += String(ch).utf16.count
+    private func highlightedTitle(_ rawTitle: String, indices: [Int]) -> NSAttributedString {
+        // File names may legally contain newlines; swap one-for-one so match indices stay valid.
+        let chars = rawTitle.map { $0.isNewline ? " " : $0 }
+        let title = NSMutableAttributedString()
+        let matched = Set(indices)
+        for (i, ch) in chars.enumerated() {
+            let hit = matched.contains(i)
+            title.append(NSAttributedString(string: String(ch), attributes: [
+                .font: NSFont.systemFont(ofSize: 14, weight: hit ? .semibold : .medium),
+                .foregroundColor: hit ? Theme.accent : Theme.textPrimary,
+            ]))
         }
-
-        for idx in indices where idx >= 0 && idx < chars.count {
-            let len = String(chars[idx]).utf16.count
-            let range = NSRange(location: offsets[idx], length: len)
-            attr.addAttributes([
-                .foregroundColor: accent,
-                .font: boldFont,
-            ], range: range)
-        }
-        return attr
+        return title
     }
+}
+
+/// Never takes keyboard focus, so typing, arrows, and Return keep working after a click.
+@MainActor
+final class ResultsTableView: NSTableView {
+    override var acceptsFirstResponder: Bool { false }
 }
 
 // MARK: - Launcher View Controller
@@ -297,24 +247,34 @@ public final class LauncherViewController: NSViewController, NSTextFieldDelegate
     private let executor: ActionExecutor
 
     private let effectView = NSVisualEffectView()
+    private let glassView = GlassView()
     private let leadingIcon = NSImageView()
     private let searchField = FlareSearchField()
-    private let topDivider = NSView()
     private let scrollView = NSScrollView()
-    private let tableView = NSTableView()
-    private let emptyLabel = NSTextField(labelWithString: "No matching apps, folders, or settings")
-    private let bottomDivider = NSView()
-    private let footerLeft = NSTextField(labelWithString: "")
-    private let footerRight = NSTextField(labelWithString: "")
+    private let tableView = ResultsTableView()
+    private let emptyView = EmptyStateView()
+    private let statusLabel = NSTextField(labelWithString: "")
+    private let hintStack = NSStackView()
 
+    private enum Row {
+        case section(title: String, detail: String)
+        case result(Int)
+    }
+
+    /// Results in display order; `rows` interleaves them with section headers.
     private var results: [SearchResult] = []
+    private var rows: [Row] = []
     private var selectedRow: Int = 0
+    private var isPathMode = false
+    private var isHome = true
+    private var showsShortcuts = false
     private var toastResetWork: DispatchWorkItem?
 
-    private let headerHeight: CGFloat = 58
-    private let rowHeight: CGFloat = 46
-    private let footerHeight: CGFloat = 32
-    private let maxVisibleRows: Int = 9
+    private let maxListHeight = Theme.sectionHeight * 2 + Theme.rowHeight * 9
+    private let emptyHeight: CGFloat = 176
+    private let listBottomInset: CGFloat = 8
+    private let suggestionCount = 5
+    private let resultLimit = 30
 
     public init(indexController: IndexController, executor: ActionExecutor) {
         self.indexController = indexController
@@ -325,7 +285,7 @@ public final class LauncherViewController: NSViewController, NSTextFieldDelegate
     required init?(coder: NSCoder) { fatalError("init(coder:) not supported") }
 
     public override func loadView() {
-        let root = NSView(frame: NSRect(x: 0, y: 0, width: 680, height: 420))
+        let root = NSView(frame: NSRect(x: 0, y: 0, width: Theme.panelWidth, height: 420))
         root.wantsLayer = true
         self.view = root
         buildUI()
@@ -336,55 +296,34 @@ public final class LauncherViewController: NSViewController, NSTextFieldDelegate
         effectView.blendingMode = .behindWindow
         effectView.state = .active
         effectView.wantsLayer = true
-        effectView.layer?.cornerRadius = 15
+        effectView.layer?.cornerRadius = Theme.cornerRadius
         effectView.layer?.masksToBounds = true
-        effectView.layer?.borderWidth = 1
-        effectView.layer?.borderColor = NSColor.separatorColor.withAlphaComponent(0.35).cgColor
-        effectView.translatesAutoresizingMaskIntoConstraints = false
-        view.addSubview(effectView)
 
-        // Search icon
-        leadingIcon.translatesAutoresizingMaskIntoConstraints = false
         leadingIcon.imageScaling = .scaleProportionallyUpOrDown
-        updateLeadingIcon(isPathMode: false)
-        effectView.addSubview(leadingIcon)
 
-        // Search field
+        let queryFont = NSFont.systemFont(ofSize: 20, weight: .regular)
         searchField.isBordered = false
         searchField.drawsBackground = false
         searchField.focusRingType = .none
-        searchField.font = .systemFont(ofSize: 21, weight: .regular)
-        searchField.textColor = .labelColor
+        searchField.font = queryFont
+        searchField.textColor = Theme.textPrimary
         searchField.placeholderAttributedString = NSAttributedString(
-            string: "Jump to apps, folders, or settings…",
-            attributes: [
-                .font: NSFont.systemFont(ofSize: 21, weight: .regular),
-                .foregroundColor: NSColor.placeholderTextColor,
-            ]
+            string: "Search apps, folders, and settings",
+            attributes: [.font: queryFont, .foregroundColor: Theme.textTertiary]
         )
         searchField.delegate = self
-        searchField.translatesAutoresizingMaskIntoConstraints = false
-        effectView.addSubview(searchField)
-
         wireSearchFieldCallbacks()
 
-        // Dividers
-        for div in [topDivider, bottomDivider] {
-            div.wantsLayer = true
-            div.layer?.backgroundColor = NSColor.separatorColor.withAlphaComponent(0.22).cgColor
-            div.translatesAutoresizingMaskIntoConstraints = false
-            effectView.addSubview(div)
-        }
-
-        // TableView inside ScrollView
         let column = NSTableColumn(identifier: NSUserInterfaceItemIdentifier("result"))
         column.resizingMask = .autoresizingMask
         tableView.addTableColumn(column)
         tableView.headerView = nil
+        // The automatic style insets rows, which breaks alignment with the search field
+        // and adds height that clips the last row.
+        tableView.style = .plain
         tableView.backgroundColor = .clear
         tableView.intercellSpacing = .zero
         tableView.selectionHighlightStyle = .none
-        tableView.rowHeight = rowHeight
         tableView.dataSource = self
         tableView.delegate = self
         tableView.target = self
@@ -394,29 +333,26 @@ public final class LauncherViewController: NSViewController, NSTextFieldDelegate
         scrollView.documentView = tableView
         scrollView.drawsBackground = false
         scrollView.hasVerticalScroller = true
+        scrollView.scrollerStyle = .overlay
         scrollView.autohidesScrollers = true
         scrollView.borderType = .noBorder
-        scrollView.translatesAutoresizingMaskIntoConstraints = false
-        effectView.addSubview(scrollView)
 
-        emptyLabel.font = .systemFont(ofSize: 13.5, weight: .regular)
-        emptyLabel.textColor = .tertiaryLabelColor
-        emptyLabel.alignment = .center
-        emptyLabel.isHidden = true
-        emptyLabel.translatesAutoresizingMaskIntoConstraints = false
-        effectView.addSubview(emptyLabel)
+        emptyView.isHidden = true
 
-        // Footer
-        footerLeft.font = .systemFont(ofSize: 11.5, weight: .regular)
-        footerLeft.textColor = .tertiaryLabelColor
-        footerLeft.translatesAutoresizingMaskIntoConstraints = false
-        effectView.addSubview(footerLeft)
+        statusLabel.font = .systemFont(ofSize: 12, weight: .medium)
+        statusLabel.textColor = Theme.textTertiary
+        statusLabel.lineBreakMode = .byTruncatingMiddle
+        statusLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
 
-        footerRight.font = .systemFont(ofSize: 11.5, weight: .medium)
-        footerRight.textColor = .secondaryLabelColor
-        footerRight.alignment = .right
-        footerRight.translatesAutoresizingMaskIntoConstraints = false
-        effectView.addSubview(footerRight)
+        hintStack.orientation = .horizontal
+        hintStack.spacing = 18
+
+        effectView.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(effectView)
+        for v in [glassView, leadingIcon, searchField, scrollView, emptyView, statusLabel, hintStack] {
+            v.translatesAutoresizingMaskIntoConstraints = false
+            view.addSubview(v)
+        }
 
         NSLayoutConstraint.activate([
             effectView.leadingAnchor.constraint(equalTo: view.leadingAnchor),
@@ -424,38 +360,35 @@ public final class LauncherViewController: NSViewController, NSTextFieldDelegate
             effectView.topAnchor.constraint(equalTo: view.topAnchor),
             effectView.bottomAnchor.constraint(equalTo: view.bottomAnchor),
 
-            leadingIcon.leadingAnchor.constraint(equalTo: effectView.leadingAnchor, constant: 18),
-            leadingIcon.centerYAnchor.constraint(equalTo: effectView.topAnchor, constant: headerHeight / 2.0),
-            leadingIcon.widthAnchor.constraint(equalToConstant: 20),
-            leadingIcon.heightAnchor.constraint(equalToConstant: 20),
+            glassView.leadingAnchor.constraint(equalTo: effectView.leadingAnchor),
+            glassView.trailingAnchor.constraint(equalTo: effectView.trailingAnchor),
+            glassView.topAnchor.constraint(equalTo: effectView.topAnchor),
+            glassView.bottomAnchor.constraint(equalTo: effectView.bottomAnchor),
 
-            searchField.leadingAnchor.constraint(equalTo: leadingIcon.trailingAnchor, constant: 12),
-            searchField.trailingAnchor.constraint(equalTo: effectView.trailingAnchor, constant: -18),
+            leadingIcon.leadingAnchor.constraint(equalTo: effectView.leadingAnchor, constant: Theme.gutter),
+            leadingIcon.centerYAnchor.constraint(equalTo: effectView.topAnchor, constant: Theme.headerHeight / 2),
+            leadingIcon.widthAnchor.constraint(equalToConstant: Theme.iconSize),
+            leadingIcon.heightAnchor.constraint(equalToConstant: Theme.iconSize),
+
+            searchField.leadingAnchor.constraint(equalTo: leadingIcon.trailingAnchor, constant: Theme.iconGap),
+            searchField.trailingAnchor.constraint(equalTo: effectView.trailingAnchor, constant: -Theme.gutter),
             searchField.centerYAnchor.constraint(equalTo: leadingIcon.centerYAnchor),
-
-            topDivider.leadingAnchor.constraint(equalTo: effectView.leadingAnchor),
-            topDivider.trailingAnchor.constraint(equalTo: effectView.trailingAnchor),
-            topDivider.topAnchor.constraint(equalTo: effectView.topAnchor, constant: headerHeight),
-            topDivider.heightAnchor.constraint(equalToConstant: 1),
-
-            bottomDivider.leadingAnchor.constraint(equalTo: effectView.leadingAnchor),
-            bottomDivider.trailingAnchor.constraint(equalTo: effectView.trailingAnchor),
-            bottomDivider.bottomAnchor.constraint(equalTo: effectView.bottomAnchor, constant: -footerHeight),
-            bottomDivider.heightAnchor.constraint(equalToConstant: 1),
 
             scrollView.leadingAnchor.constraint(equalTo: effectView.leadingAnchor),
             scrollView.trailingAnchor.constraint(equalTo: effectView.trailingAnchor),
-            scrollView.topAnchor.constraint(equalTo: topDivider.bottomAnchor, constant: 4),
-            scrollView.bottomAnchor.constraint(equalTo: bottomDivider.topAnchor, constant: -4),
+            scrollView.topAnchor.constraint(equalTo: effectView.topAnchor, constant: Theme.headerHeight + 1),
+            scrollView.bottomAnchor.constraint(equalTo: effectView.bottomAnchor, constant: -Theme.footerHeight - listBottomInset),
 
-            emptyLabel.centerXAnchor.constraint(equalTo: scrollView.centerXAnchor),
-            emptyLabel.centerYAnchor.constraint(equalTo: scrollView.centerYAnchor),
+            emptyView.centerXAnchor.constraint(equalTo: scrollView.centerXAnchor),
+            emptyView.centerYAnchor.constraint(equalTo: scrollView.centerYAnchor),
+            emptyView.widthAnchor.constraint(lessThanOrEqualTo: scrollView.widthAnchor, constant: -80),
 
-            footerLeft.leadingAnchor.constraint(equalTo: effectView.leadingAnchor, constant: 16),
-            footerLeft.centerYAnchor.constraint(equalTo: effectView.bottomAnchor, constant: -footerHeight / 2.0),
+            statusLabel.leadingAnchor.constraint(equalTo: effectView.leadingAnchor, constant: Theme.gutter),
+            statusLabel.centerYAnchor.constraint(equalTo: effectView.bottomAnchor, constant: -Theme.footerHeight / 2),
+            statusLabel.trailingAnchor.constraint(lessThanOrEqualTo: hintStack.leadingAnchor, constant: -16),
 
-            footerRight.trailingAnchor.constraint(equalTo: effectView.trailingAnchor, constant: -16),
-            footerRight.centerYAnchor.constraint(equalTo: footerLeft.centerYAnchor),
+            hintStack.trailingAnchor.constraint(equalTo: effectView.trailingAnchor, constant: -Theme.gutter + 2),
+            hintStack.centerYAnchor.constraint(equalTo: statusLabel.centerYAnchor),
         ])
     }
 
@@ -496,13 +429,34 @@ public final class LauncherViewController: NSViewController, NSTextFieldDelegate
     public func prepareForShow() {
         searchField.stringValue = ""
         selectedRow = 0
+        showsShortcuts = false
         runSearch()
         view.window?.makeFirstResponder(searchField)
+        (searchField.currentEditor() as? NSTextView)?.insertionPointColor = Theme.ember
     }
 
     public func preferredPanelHeight() -> CGFloat {
-        let visibleCount = max(1, min(results.count, maxVisibleRows))
-        return headerHeight + 1 + 8 + (CGFloat(visibleCount) * rowHeight) + 1 + footerHeight
+        var listHeight = results.isEmpty ? emptyHeight : 0
+        for index in rows.indices {
+            let next = listHeight + tableView(tableView, heightOfRow: index)
+            if next > maxListHeight { break }
+            listHeight = next
+        }
+        return Theme.headerHeight + 1 + listHeight + listBottomInset + Theme.footerHeight
+    }
+
+    /// Reveals row numbers while ⌘ is held.
+    public override func flagsChanged(with event: NSEvent) {
+        super.flagsChanged(with: event)
+        setShortcutsVisible(event.modifierFlags.contains(.command))
+    }
+
+    private func setShortcutsVisible(_ visible: Bool) {
+        guard visible != showsShortcuts else { return }
+        showsShortcuts = visible
+        tableView.enumerateAvailableRowViews { rowView, _ in
+            (rowView.view(atColumn: 0) as? ResultRowView)?.showsShortcut = visible
+        }
     }
 
     public func refreshResultsIfVisible() {
@@ -515,8 +469,9 @@ public final class LauncherViewController: NSViewController, NSTextFieldDelegate
     private func runSearch() {
         let query = searchField.stringValue
         let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
-        let isPathMode = trimmed == "~" || trimmed.hasPrefix("~/") || trimmed.hasPrefix("/")
-        updateLeadingIcon(isPathMode: isPathMode)
+        isPathMode = trimmed == "~" || trimmed.hasPrefix("~/") || trimmed.hasPrefix("/")
+        isHome = trimmed.isEmpty
+        updateLeadingIcon()
 
         let running = Set(
             NSWorkspace.shared.runningApplications
@@ -530,79 +485,122 @@ public final class LauncherViewController: NSViewController, NSTextFieldDelegate
             zoxideBoostEnabled: indexController.config.zoxideBoost
         )
 
-        results = SearchEngine.search(
+        let found = SearchEngine.search(
             query: query,
             items: indexController.items,
             frecency: indexController.frecency,
             context: context,
-            limit: 30
+            limit: resultLimit
         )
 
+        buildRows(from: found, query: trimmed)
+
         selectedRow = results.isEmpty ? -1 : 0
-        emptyLabel.isHidden = !results.isEmpty
+        emptyView.isHidden = !results.isEmpty
+        scrollView.isHidden = results.isEmpty
+        if results.isEmpty { emptyView.configure(query: trimmed) }
         tableView.reloadData()
-        if selectedRow >= 0 {
-            tableView.scrollRowToVisible(selectedRow)
-        }
-        updateFooter(isPathMode: isPathMode)
+        if !rows.isEmpty { tableView.scrollRowToVisible(0) }
+        updateFooter()
 
         if let panel = view.window as? LauncherPanel {
             panel.resizeKeepingTopEdge(height: preferredPanelHeight())
         }
     }
 
-    private func updateLeadingIcon(isPathMode: Bool) {
-        let name = isPathMode ? "folder.fill" : "flame.fill"
-        let tint = isPathMode
-            ? NSColor.systemBlue
-            : NSColor(calibratedRed: 0.98, green: 0.58, blue: 0.16, alpha: 1.0)
-        let cfg = NSImage.SymbolConfiguration(pointSize: 17, weight: .semibold)
-        if let sym = NSImage(systemSymbolName: name, accessibilityDescription: nil)?
-            .withSymbolConfiguration(cfg) {
-            leadingIcon.image = sym
-            leadingIcon.contentTintColor = tint
+    private func buildRows(from found: [SearchResult], query: String) {
+        guard !found.isEmpty else {
+            results = []
+            rows = []
+            return
         }
-    }
-
-    private func updateFooter(isPathMode: Bool) {
-        if toastResetWork == nil {
+        if !query.isEmpty {
+            let title: String
             if isPathMode {
-                footerLeft.stringValue = "Path mode · \(results.count) folder\(results.count == 1 ? "" : "s")"
-            } else if searchField.stringValue.isEmpty {
-                footerLeft.stringValue = "Quick jump"
+                let folder = query == "~" ? "~" : String(query[..<query.lastIndex(of: "/")!])
+                title = "In \(folder.isEmpty ? "/" : folder)"
             } else {
-                footerLeft.stringValue = "\(results.count) result\(results.count == 1 ? "" : "s")"
+                title = "Results"
             }
-        }
-
-        guard selectedRow >= 0, selectedRow < results.count else {
-            footerRight.stringValue = "⎋ Close"
+            results = found
+            // The engine stops at the limit, so a full page means "at least this many".
+            let count = found.count < resultLimit ? "\(found.count)" : "\(resultLimit)+"
+            rows = [.section(title: title, detail: count)] + found.indices.map(Row.result)
             return
         }
 
-        let current = results[selectedRow]
-        switch current.item.kind {
-        case .directory:
-            footerRight.stringValue = "↵ Finder   ⌘↵ \(indexController.config.terminal)   ⇥ Browse   ⌘C Copy"
-        case .app:
-            if current.isRunning {
-                footerRight.stringValue = "↵ Focus   ⌘↵ Reveal   ⌘Q Quit"
-            } else {
-                footerRight.stringValue = "↵ Open   ⌘↵ Reveal"
+        // Home: what you use most stays in ranked order, the rest is grouped by kind.
+        // An appearance action that is already in effect would do nothing, so it isn't suggested.
+        let useful = found.filter { $0.badgeText == nil }
+        let rest = useful.dropFirst(suggestionCount)
+        let groups: [(String, [SearchResult])] = [
+            ("Suggestions", Array(useful.prefix(suggestionCount))),
+            ("Open Apps", rest.filter { $0.item.kind == .app && $0.isRunning }),
+            ("Apps", rest.filter { $0.item.kind == .app && !$0.isRunning }),
+            ("Folders", rest.filter { $0.item.kind == .directory }),
+            ("Settings & Actions", rest.filter { $0.item.kind == .settingsPane || $0.item.kind == .action }),
+        ]
+        results = []
+        rows = []
+        for (title, members) in groups where !members.isEmpty {
+            rows.append(.section(title: title, detail: ""))
+            for member in members {
+                rows.append(.result(results.count))
+                results.append(member)
             }
-        case .settingsPane:
-            footerRight.stringValue = "↵ Open Settings"
-        case .action:
-            footerRight.stringValue = "↵ Apply"
         }
+    }
+
+    private func updateLeadingIcon() {
+        if isPathMode {
+            leadingIcon.image = NSImage(systemSymbolName: "folder.fill", accessibilityDescription: "Browsing folders")?
+                .withSymbolConfiguration(.init(pointSize: 16, weight: .medium))
+            leadingIcon.contentTintColor = Theme.accent
+        } else {
+            leadingIcon.image = FlareMark.gradientImage(size: Theme.iconSize)
+            leadingIcon.contentTintColor = nil
+        }
+    }
+
+    private func updateFooter() {
+        if toastResetWork == nil { statusLabel.stringValue = "" }
+
+        var hints: [(String, [String])]
+        if results.indices.contains(selectedRow) {
+            let current = results[selectedRow]
+            switch current.item.kind {
+            case .directory:
+                hints = [
+                    ("Open", ["↵"]),
+                    (indexController.config.terminal, ["⌘", "↵"]),
+                    ("Editor", ["⌥", "↵"]),
+                    ("Browse", ["⇥"]),
+                    ("Copy Path", ["⌘", "C"]),
+                ]
+            case .app:
+                hints = [(current.isRunning ? "Switch To" : "Open", ["↵"]), ("Show in Finder", ["⌘", "↵"])]
+                if current.isRunning { hints.append(("Quit", ["⌘", "Q"])) }
+            case .settingsPane:
+                hints = [("Open Settings", ["↵"])]
+            case .action:
+                hints = [("Apply", ["↵"])]
+            }
+        } else {
+            hints = [("Close", ["esc"])]
+        }
+
+        hintStack.setViews(
+            hints.enumerated().map { ActionHintView(title: $1.0, keys: $1.1, primary: $0 == 0) },
+            in: .trailing
+        )
     }
 
     private func showToast(_ message: String) {
         toastResetWork?.cancel()
-        footerLeft.stringValue = message
+        statusLabel.stringValue = message
         let work = DispatchWorkItem { [weak self] in
             self?.toastResetWork = nil
-            self?.updateFooter(isPathMode: false)
+            self?.updateFooter()
         }
         toastResetWork = work
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.4, execute: work)
@@ -621,17 +619,21 @@ public final class LauncherViewController: NSViewController, NSTextFieldDelegate
         let old = selectedRow
         selectedRow = (selectedRow + delta + results.count) % results.count
         refreshSelectionVisuals(oldRow: old, newRow: selectedRow)
-        tableView.scrollRowToVisible(selectedRow)
-        let trimmed = searchField.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
-        updateFooter(isPathMode: trimmed == "~" || trimmed.hasPrefix("~/") || trimmed.hasPrefix("/"))
+        // Reaching the first result also brings its section title back into view.
+        tableView.scrollRowToVisible(selectedRow == 0 ? 0 : tableRow(forResult: selectedRow))
+        updateFooter()
+    }
+
+    private func tableRow(forResult index: Int) -> Int {
+        rows.firstIndex { if case .result(index) = $0 { true } else { false } } ?? -1
     }
 
     private func refreshSelectionVisuals(oldRow: Int, newRow: Int) {
-        if oldRow >= 0, let rowView = tableView.view(atColumn: 0, row: oldRow, makeIfNecessary: false) as? ResultRowView {
-            rowView.isSelected = false
-        }
-        if newRow >= 0, let rowView = tableView.view(atColumn: 0, row: newRow, makeIfNecessary: false) as? ResultRowView {
-            rowView.isSelected = true
+        for index in [oldRow, newRow] {
+            let row = tableRow(forResult: index)
+            guard row >= 0 else { continue }
+            let rowView = tableView.view(atColumn: 0, row: row, makeIfNecessary: false) as? ResultRowView
+            rowView?.isSelected = index == newRow
         }
     }
 
@@ -754,30 +756,53 @@ public final class LauncherViewController: NSViewController, NSTextFieldDelegate
     // MARK: - NSTableViewDataSource & Delegate
 
     public func numberOfRows(in tableView: NSTableView) -> Int {
-        results.count
+        rows.count
+    }
+
+    public func tableView(_ tableView: NSTableView, heightOfRow row: Int) -> CGFloat {
+        if case .section = rows[row] { Theme.sectionHeight } else { Theme.rowHeight }
     }
 
     public func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, row: Int) -> NSView? {
-        let id = NSUserInterfaceItemIdentifier("FlareRow")
-        let rowView = (tableView.makeView(withIdentifier: id, owner: nil) as? ResultRowView)
-            ?? ResultRowView(frame: NSRect(x: 0, y: 0, width: 680, height: rowHeight))
-        rowView.identifier = id
-        rowView.configure(with: results[row], rowIndex: row, selected: row == selectedRow)
-        return rowView
+        switch rows[row] {
+        case .section(let title, let detail):
+            let id = NSUserInterfaceItemIdentifier("FlareSection")
+            let header = (tableView.makeView(withIdentifier: id, owner: nil) as? SectionHeaderView) ?? SectionHeaderView()
+            header.identifier = id
+            header.configure(title: title, detail: detail)
+            return header
+        case .result(let index):
+            let id = NSUserInterfaceItemIdentifier("FlareRow")
+            let rowView = (tableView.makeView(withIdentifier: id, owner: nil) as? ResultRowView) ?? ResultRowView()
+            rowView.identifier = id
+            rowView.configure(
+                with: results[index],
+                rowIndex: index,
+                selected: index == selectedRow,
+                showsLocation: !isPathMode,
+                showsKind: !isPathMode && !(isHome && index >= suggestionCount),
+                showsShortcut: showsShortcuts
+            )
+            return rowView
+        }
+    }
+
+    private func clickedResult() -> Int? {
+        guard rows.indices.contains(tableView.clickedRow),
+              case .result(let index) = rows[tableView.clickedRow] else { return nil }
+        return index
     }
 
     @objc private func tableSingleClick() {
-        let clicked = tableView.clickedRow
-        guard clicked >= 0, clicked < results.count else { return }
+        guard let clicked = clickedResult() else { return }
         let old = selectedRow
         selectedRow = clicked
         refreshSelectionVisuals(oldRow: old, newRow: selectedRow)
-        updateFooter(isPathMode: false)
+        updateFooter()
     }
 
     @objc private func tableDoubleClick() {
-        let clicked = tableView.clickedRow
-        guard clicked >= 0, clicked < results.count else { return }
+        guard let clicked = clickedResult() else { return }
         selectedRow = clicked
         commitSelection(mode: .primary)
     }
