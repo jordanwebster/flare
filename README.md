@@ -43,15 +43,15 @@ Jump to any app, folder, or System Settings pane in a couple of keystrokes.
 
 ## Install
 
-You need macOS 14 or later, Xcode 16 or later, and [just](https://just.systems) (`brew install just`).
+Flare needs macOS 14 or later and runs on Apple silicon and Intel Macs.
 
 ```bash
-git clone https://github.com/jordanwebster/flare.git
-cd flare
-just install
+brew install --cask jordanwebster/tap/flare
 ```
 
-This builds Flare, installs it to `~/Applications`, and starts it. To start it whenever you log in, choose **Launch at Login** from its menu bar icon. To remove it, run `just uninstall`.
+Or download the disk image from the [latest release](https://github.com/jordanwebster/flare/releases/latest) and drag Flare to Applications.
+
+Open Flare, then choose **Launch at Login** from its menu bar icon to start it whenever you log in.
 
 ### Give Flare ⌘Space
 
@@ -108,6 +108,8 @@ ignore = ["node_modules", ".git", "target"]
 - **App hotkeys:** press once to focus or launch an app, and again to hide it. Set `toggle = false` to turn off hiding. `hyper` means <kbd>⌃</kbd><kbd>⌥</kbd><kbd>⇧</kbd><kbd>⌘</kbd> together.
 
 ## Development
+
+You need Xcode 16 or later and [just](https://just.systems) (`brew install just`).
 
 ```bash
 just           # list every recipe
