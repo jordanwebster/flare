@@ -1,0 +1,20 @@
+cask "flare" do
+  version "@VERSION@"
+  sha256 "@SHA256@"
+
+  url "https://github.com/jordanwebster/flare/releases/download/v#{version}/Flare-#{version}.dmg"
+  name "Flare"
+  desc "Keyboard-first launcher for apps, folders, and system settings"
+  homepage "https://github.com/jordanwebster/flare"
+
+  depends_on macos: ">= :sonoma"
+
+  app "Flare.app"
+
+  uninstall quit: "dev.jlw.flare"
+
+  zap trash: [
+    "~/.config/flare",
+    "~/.local/state/flare",
+  ]
+end

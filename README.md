@@ -43,15 +43,15 @@ Jump to any app, folder, or System Settings pane in a couple of keystrokes.
 
 ## Install
 
-You need macOS 14 or later and Xcode 16 or later.
+You need macOS 14 or later, Xcode 16 or later, and [just](https://just.systems) (`brew install just`).
 
 ```bash
 git clone https://github.com/jordanwebster/flare.git
 cd flare
-make install-launchagent
+just install
 ```
 
-This builds Flare, installs it to `~/Applications`, and starts it now and at every login. Use `make run` instead if you don't want it to start at login, and `make uninstall` to remove it.
+This builds Flare, installs it to `~/Applications`, and starts it. To start it whenever you log in, choose **Launch at Login** from its menu bar icon. To remove it, run `just uninstall`.
 
 ### Give Flare ⌘Space
 
@@ -110,9 +110,10 @@ ignore = ["node_modules", ".git", "target"]
 ## Development
 
 ```bash
-make test      # run the tests
-make bundle    # build build/Flare.app
-make install   # build and install to ~/Applications
+just           # list every recipe
+just test      # run the tests
+just build     # build build/Flare.app
+just install   # build, install to ~/Applications, and start it
 ```
 
 Builds are signed with your Developer ID or Apple Development certificate if you have one. Without one they are signed ad hoc, which works, but macOS will ask for folder permissions again after every rebuild. Set `SIGN_ID` to choose a certificate yourself.

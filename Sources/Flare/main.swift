@@ -1,8 +1,9 @@
 import AppKit
 import FlareCore
+import ServiceManagement
 
 @MainActor
-final class AppDelegate: NSObject, NSApplicationDelegate {
+final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     private let indexController = IndexController()
     private let executor = ActionExecutor()
     private let hotkeyManager = HotkeyManager()
@@ -118,6 +119,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         editConfig.target = self
         menu.addItem(editConfig)
 
+        let loginItem = NSMenuItem(title: "Launch at Login", action: #selector(toggleLaunchAtLogin), keyEquivalent: "")
+        loginItem.target = self
+        menu.addItem(loginItem)
+
         menu.addItem(.separator())
 
         let quitItem = NSMenuItem(title: "Quit Flare", action: #selector(quitFromMenu), keyEquivalent: "q")
@@ -144,6 +149,31 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     @objc private func editConfigFromMenu() {
         FlareConfig.ensureDefaultExists()
         NSWorkspace.shared.open(FlareConfig.configFileURL)
+    }
+
+    /// Runs each time the menu opens, since the login item can also be changed in System Settings.
+    func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
+        if menuItem.action == #selector(toggleLaunchAtLogin) {
+            menuItem.state = SMAppService.mainApp.status == .enabled ? .on : .off
+        }
+        return true
+    }
+
+    @objc private func toggleLaunchAtLogin() {
+        let service = SMAppService.mainApp
+        do {
+            if service.status == .enabled {
+                try service.unregister()
+            } else {
+                try service.register()
+            }
+        } catch {
+            NSLog("Could not change the login item: \(error.localizedDescription)")
+        }
+        // Turned off in System Settings, it can only be turned back on there.
+        if service.status == .requiresApproval {
+            SMAppService.openSystemSettingsLoginItems()
+        }
     }
 
     @objc private func quitFromMenu() {
