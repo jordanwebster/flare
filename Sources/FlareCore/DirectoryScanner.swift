@@ -1,3 +1,4 @@
+import Darwin
 import Foundation
 
 public enum DirectoryScanner {
@@ -52,20 +53,13 @@ public enum DirectoryScanner {
         }
 
         for dir in searchDirs {
-            guard let entries = try? fm.contentsOfDirectory(atPath: dir) else { continue }
-            for name in entries {
+            for (name, isDir) in listImmediateEntries(at: dir) {
                 let full = dir == "/" ? "/\(name)" : "\(dir)/\(name)"
-                let url = URL(fileURLWithPath: full)
                 if name.hasSuffix(".app") {
-                    addApp(at: url)
-                } else if !name.hasPrefix(".") {
-                    // Check one subfolder level (e.g. /Applications/Utilities, Chrome Apps.localized).
-                    var isDir: ObjCBool = false
-                    if fm.fileExists(atPath: full, isDirectory: &isDir), isDir.boolValue,
-                       let subEntries = try? fm.contentsOfDirectory(atPath: full) {
-                        for sub in subEntries where sub.hasSuffix(".app") {
-                            addApp(at: URL(fileURLWithPath: "\(full)/\(sub)"))
-                        }
+                    addApp(at: URL(fileURLWithPath: full))
+                } else if isDir && !name.hasPrefix(".") {
+                    for (sub, _) in listImmediateEntries(at: full) where sub.hasSuffix(".app") {
+                        addApp(at: URL(fileURLWithPath: "\(full)/\(sub)"))
                     }
                 }
             }
@@ -82,20 +76,22 @@ public enum DirectoryScanner {
 
     /// Scans pinned folders, configured folder roots (bounded depth, skipping build/cache junk),
     /// and merges any filtered paths from zoxide that exist on disk.
+    /// Uses POSIX opendir/readdir + d_type (zero getxattr/listxattr overhead).
     public static func scanDirectories(
         config: FlareConfig,
         zoxidePaths: [String] = [],
         home: String = FileManager.default.homeDirectoryForCurrentUser.path
     ) -> [SearchItem] {
-        let fm = FileManager.default
         var seen = Set<String>()
         var items: [SearchItem] = []
 
-        func addDir(_ rawPath: String, pinned: Bool) {
+        func addDir(_ rawPath: String, pinned: Bool, verifiedDir: Bool = false) {
             let path = rawPath == "/" ? "/" : (rawPath.hasSuffix("/") ? String(rawPath.dropLast()) : rawPath)
             guard !seen.contains(path) else { return }
-            var isDir: ObjCBool = false
-            guard fm.fileExists(atPath: path, isDirectory: &isDir), isDir.boolValue else { return }
+            if !verifiedDir {
+                var st = stat()
+                guard stat(path, &st) == 0, (st.st_mode & S_IFMT) == S_IFDIR else { return }
+            }
             seen.insert(path)
 
             let title: String
@@ -130,11 +126,11 @@ public enum DirectoryScanner {
             addDir(pinned, pinned: true)
         }
 
-        // 2. Bounded BFS walk over configured roots.
+        // 2. Bounded BFS walk over configured roots using fast POSIX readdir.
         for root in config.folderRoots {
-            var isDir: ObjCBool = false
-            guard fm.fileExists(atPath: root.path, isDirectory: &isDir), isDir.boolValue else { continue }
-            addDir(root.path, pinned: false)
+            var st = stat()
+            guard stat(root.path, &st) == 0, (st.st_mode & S_IFMT) == S_IFDIR else { continue }
+            addDir(root.path, pinned: false, verifiedDir: true)
 
             guard root.maxDepth > 0 else { continue }
             var queue: [(path: String, depth: Int)] = [(root.path, 0)]
@@ -145,27 +141,17 @@ public enum DirectoryScanner {
                 qIdx += 1
                 if current.depth >= root.maxDepth { continue }
 
-                guard let children = try? fm.contentsOfDirectory(atPath: current.path) else { continue }
-                for name in children {
-                    // Skip hidden dirs (explicit hidden roots like ~/.wt/trees are entered directly above)
-                    // and skip bundles (.app, .xcodeproj, .xcworkspace, .framework, .bundle, .photoslibrary).
-                    if name.hasPrefix(".") { continue }
-                    if config.ignoreNames.contains(name) { continue }
-                    if isPackageBundleName(name) { continue }
+                for childName in listImmediateSubdirectories(at: current.path) {
+                    if childName.hasPrefix(".") { continue }
+                    if config.ignoreNames.contains(childName) { continue }
+                    if isPackageBundleName(childName) { continue }
 
-                    let childPath = current.path == "/" ? "/\(name)" : "\(current.path)/\(name)"
+                    let childPath = current.path == "/" ? "/\(childName)" : "\(current.path)/\(childName)"
                     if config.ignorePaths.contains(where: { childPath == $0 || childPath.hasPrefix($0 + "/") }) {
                         continue
                     }
 
-                    // Avoid following symlinks during walk to prevent cycles or duplicate indexing.
-                    guard let attrs = try? fm.attributesOfItem(atPath: childPath),
-                          let type = attrs[.type] as? FileAttributeType,
-                          type == .typeDirectory else {
-                        continue
-                    }
-
-                    addDir(childPath, pinned: false)
+                    addDir(childPath, pinned: false, verifiedDir: true)
                     if current.depth + 1 < root.maxDepth {
                         queue.append((childPath, current.depth + 1))
                     }
@@ -182,6 +168,58 @@ public enum DirectoryScanner {
         }
 
         return items
+    }
+
+    /// Fast POSIX directory listing returning ONLY real non-symlink subdirectories using d_type.
+    private static func listImmediateSubdirectories(at dirPath: String) -> [String] {
+        guard let dir = opendir(dirPath) else { return [] }
+        defer { closedir(dir) }
+
+        var subdirs: [String] = []
+        while let entry = readdir(dir) {
+            let dType = Int32(entry.pointee.d_type)
+            // Fast path: skip non-directories and symlinks with zero extra syscalls.
+            if dType != DT_DIR && dType != DT_UNKNOWN { continue }
+
+            let name: String = withUnsafePointer(to: &entry.pointee.d_name) { ptr in
+                ptr.withMemoryRebound(to: CChar.self, capacity: Int(MAXNAMLEN) + 1) { cStr in
+                    String(cString: cStr)
+                }
+            }
+            if name == "." || name == ".." { continue }
+
+            if dType == DT_UNKNOWN {
+                let full = dirPath == "/" ? "/\(name)" : "\(dirPath)/\(name)"
+                var st = stat()
+                guard lstat(full, &st) == 0, (st.st_mode & S_IFMT) == S_IFDIR else { continue }
+            }
+            subdirs.append(name)
+        }
+        return subdirs
+    }
+
+    private static func listImmediateEntries(at dirPath: String) -> [(name: String, isDir: Bool)] {
+        guard let dir = opendir(dirPath) else { return [] }
+        defer { closedir(dir) }
+
+        var entries: [(String, Bool)] = []
+        while let entry = readdir(dir) {
+            let name: String = withUnsafePointer(to: &entry.pointee.d_name) { ptr in
+                ptr.withMemoryRebound(to: CChar.self, capacity: Int(MAXNAMLEN) + 1) { cStr in
+                    String(cString: cStr)
+                }
+            }
+            if name == "." || name == ".." { continue }
+            let dType = Int32(entry.pointee.d_type)
+            var isDir = (dType == DT_DIR)
+            if dType == DT_UNKNOWN || dType == DT_LNK {
+                let full = dirPath == "/" ? "/\(name)" : "\(dirPath)/\(name)"
+                var st = stat()
+                isDir = (stat(full, &st) == 0) && ((st.st_mode & S_IFMT) == S_IFDIR)
+            }
+            entries.append((name, isDir))
+        }
+        return entries
     }
 
     private static func isPackageBundleName(_ name: String) -> Bool {

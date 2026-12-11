@@ -1,6 +1,25 @@
 import AppKit
+import Darwin
 import FlareCore
 import Foundation
+
+private struct FileFingerprint: Equatable {
+    let mtimeSec: Int
+    let mtimeNsec: Int
+    let size: Int64
+    let inode: UInt64
+
+    static func of(path: String) -> FileFingerprint? {
+        var st = stat()
+        guard stat(path, &st) == 0 else { return nil }
+        return FileFingerprint(
+            mtimeSec: st.st_mtimespec.tv_sec,
+            mtimeNsec: st.st_mtimespec.tv_nsec,
+            size: st.st_size,
+            inode: st.st_ino
+        )
+    }
+}
 
 @MainActor
 public final class IndexController {
@@ -12,8 +31,15 @@ public final class IndexController {
     public var onConfigReloaded: ((FlareConfig) -> Void)?
     public var onIndexUpdated: (() -> Void)?
 
+    // Single serial queue guarantees AT MOST ONE background scan ever runs at a time.
+    private let scanQueue = DispatchQueue(label: "dev.jlw.flare.index", qos: .utility)
+    private var isScanning = false
+    private var pendingRescan = false
+    private var debounceWork: DispatchWorkItem?
+    private var configDebounceWork: DispatchWorkItem?
+
     private var configWatcher: DispatchSourceFileSystemObject?
-    private var zoxideWatcher: DispatchSourceFileSystemObject?
+    private var lastConfigFingerprint: FileFingerprint?
     private var periodicTimer: Timer?
 
     private let settingsItems: [SearchItem] = SettingsCatalog.allItems()
@@ -21,23 +47,32 @@ public final class IndexController {
     public init() {
         FlareConfig.ensureDefaultExists()
         self.config = FlareConfig.load()
+        self.lastConfigFingerprint = FileFingerprint.of(path: FlareConfig.configFileURL.path)
         watchConfigDirectory()
-        watchZoxideDirectory()
         startPeriodicRefresh()
     }
 
     public func reloadAll() {
         config = FlareConfig.load()
+        lastConfigFingerprint = FileFingerprint.of(path: FlareConfig.configFileURL.path)
         onConfigReloaded?(config)
         refreshIndexAsync()
     }
 
+    /// Coalesced single-flight async refresh: never spawns concurrent scans.
     public func refreshIndexAsync() {
+        if isScanning {
+            pendingRescan = true
+            return
+        }
+        isScanning = true
+        pendingRescan = false
+
         let currentConfig = config
         let frecencyStore = frecency
         let settings = settingsItems
 
-        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+        scanQueue.async { [weak self] in
             var zoxidePaths: [String] = []
             if currentConfig.zoxideBoost {
                 let zScores = Self.queryZoxide(config: currentConfig)
@@ -61,14 +96,29 @@ public final class IndexController {
                 guard let self else { return }
                 self.apps = scannedApps
                 self.items = combined
+                self.isScanning = false
                 self.onIndexUpdated?()
+
+                if self.pendingRescan {
+                    self.pendingRescan = false
+                    self.scheduleDebouncedRefresh(delay: 1.5)
+                }
             }
         }
     }
 
+    private func scheduleDebouncedRefresh(delay: TimeInterval) {
+        debounceWork?.cancel()
+        let work = DispatchWorkItem { [weak self] in
+            self?.refreshIndexAsync()
+        }
+        debounceWork = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: work)
+    }
+
     private func startPeriodicRefresh() {
-        // Refresh app/folder index every 3 minutes in background so new repos/worktrees/apps appear automatically.
-        periodicTimer = Timer.scheduledTimer(withTimeInterval: 180, repeats: true) { [weak self] _ in
+        // Refresh app/folder index every 5 minutes in background so new repos/worktrees/apps appear automatically.
+        periodicTimer = Timer.scheduledTimer(withTimeInterval: 300, repeats: true) { [weak self] _ in
             Task { @MainActor in
                 self?.refreshIndexAsync()
             }
@@ -82,38 +132,27 @@ public final class IndexController {
         guard fd >= 0 else { return }
         let source = DispatchSource.makeFileSystemObjectSource(
             fileDescriptor: fd,
-            eventMask: [.write, .rename, .delete],
+            eventMask: [.write, .rename],
             queue: .main
         )
         source.setEventHandler { [weak self] in
-            self?.reloadAll()
+            guard let self else { return }
+            self.configDebounceWork?.cancel()
+            let work = DispatchWorkItem { [weak self] in
+                guard let self else { return }
+                let fp = FileFingerprint.of(path: FlareConfig.configFileURL.path)
+                guard fp != self.lastConfigFingerprint else { return }
+                self.lastConfigFingerprint = fp
+                self.reloadAll()
+            }
+            self.configDebounceWork = work
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.35, execute: work)
         }
         source.setCancelHandler {
             close(fd)
         }
         source.resume()
         configWatcher = source
-    }
-
-    private func watchZoxideDirectory() {
-        let zDir = FileManager.default.homeDirectoryForCurrentUser
-            .appendingPathComponent("Library/Application Support/zoxide").path
-        guard FileManager.default.fileExists(atPath: zDir) else { return }
-        let fd = open(zDir, O_EVTONLY)
-        guard fd >= 0 else { return }
-        let source = DispatchSource.makeFileSystemObjectSource(
-            fileDescriptor: fd,
-            eventMask: [.write, .rename],
-            queue: .main
-        )
-        source.setEventHandler { [weak self] in
-            self?.refreshIndexAsync()
-        }
-        source.setCancelHandler {
-            close(fd)
-        }
-        source.resume()
-        zoxideWatcher = source
     }
 
     private nonisolated static func queryZoxide(config: FlareConfig) -> [String: Double] {
