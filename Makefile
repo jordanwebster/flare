@@ -5,6 +5,10 @@ INSTALL_APP := $(INSTALL_DIR)/$(APP_NAME).app
 PLIST_LABEL := dev.jlw.flare
 LAUNCH_AGENT := $(HOME)/Library/LaunchAgents/$(PLIST_LABEL).plist
 
+# macOS ties privacy permissions to the signing identity. An ad-hoc signature ("-") changes with
+# every build, so permissions are asked for again each time; any real certificate avoids that.
+SIGN_ID ?= $(or $(shell security find-identity -v -p codesigning | awk '/Developer ID Application/ {print $$2; exit}'),$(shell security find-identity -v -p codesigning | awk '/Apple Development/ {print $$2; exit}'),-)
+
 .PHONY: test build bundle install uninstall run clean
 
 test:
@@ -19,7 +23,7 @@ bundle: build
 	@cp .build/release/$(APP_NAME) "$(BUNDLE)/Contents/MacOS/$(APP_NAME)"
 	@cp Resources/Info.plist "$(BUNDLE)/Contents/Info.plist"
 	@cp Resources/AppIcon.icns "$(BUNDLE)/Contents/Resources/AppIcon.icns"
-	@codesign --force --sign - "$(BUNDLE)"
+	@codesign --force --options runtime --entitlements Resources/Flare.entitlements --sign "$(SIGN_ID)" "$(BUNDLE)"
 	@echo "Built $(BUNDLE)"
 
 install: bundle
@@ -27,7 +31,6 @@ install: bundle
 	@pkill -x "$(APP_NAME)" 2>/dev/null || true
 	@rm -rf "$(INSTALL_APP)"
 	@cp -R "$(BUNDLE)" "$(INSTALL_APP)"
-	@codesign --force --sign - "$(INSTALL_APP)"
 	@echo "Installed $(INSTALL_APP)"
 
 install-launchagent: install
