@@ -51,7 +51,7 @@ public struct FlareConfig: Equatable, Sendable {
     public static func `default`(home: String = FileManager.default.homeDirectoryForCurrentUser.path) -> FlareConfig {
         FlareConfig(
             launcherHotkey: "cmd+space",
-            terminal: "Ghostty",
+            terminal: "Terminal",
             editor: "Visual Studio Code",
             zoxideBoost: true,
             showMenuBarIcon: true,
@@ -63,13 +63,12 @@ public struct FlareConfig: Equatable, Sendable {
                 "/Applications",
                 "\(home)/Pictures",
                 "\(home)/Movies",
-                "\(home)/source",
-                "\(home)/.wt/trees",
             ],
             folderRoots: [
                 FolderRoot(path: home, maxDepth: 2),
+                FolderRoot(path: "\(home)/Developer", maxDepth: 3),
+                FolderRoot(path: "\(home)/Projects", maxDepth: 3),
                 FolderRoot(path: "\(home)/source", maxDepth: 3),
-                FolderRoot(path: "\(home)/.wt/trees", maxDepth: 2),
             ],
             ignoreNames: [
                 "buck-out", "target", "node_modules", ".git", ".hg", ".svn",
@@ -91,11 +90,7 @@ public struct FlareConfig: Equatable, Sendable {
                 "\(home)/.rustup",
                 "\(home)/Library",
             ],
-            appHotkeys: [
-                AppHotkey(shortcut: "hyper+a", app: "Amux", toggle: true),
-                AppHotkey(shortcut: "hyper+s", app: "Ghostty", toggle: true),
-                AppHotkey(shortcut: "hyper+f", app: "Google Chrome", toggle: true),
-            ]
+            appHotkeys: []
         )
     }
 
@@ -104,7 +99,7 @@ public struct FlareConfig: Equatable, Sendable {
     # Changes reload automatically on save.
 
     launcher_hotkey = "cmd+space"
-    terminal = "Ghostty"
+    terminal = "Terminal"
     editor = "Visual Studio Code"
     zoxide_boost = true
     show_menu_bar_icon = true
@@ -119,15 +114,14 @@ public struct FlareConfig: Equatable, Sendable {
       "/Applications",
       "~/Pictures",
       "~/Movies",
-      "~/source",
-      "~/.wt/trees",
     ]
 
-    # Walked roots with optional ":depth" suffix (default depth = 3)
+    # Walked roots with optional ":depth" suffix (default depth = 3); missing folders are skipped
     roots = [
       "~:2",
+      "~/Developer:3",
+      "~/Projects:3",
       "~/source:3",
-      "~/.wt/trees:2",
     ]
 
     # Directory names skipped during scanning and zoxide import
@@ -144,10 +138,8 @@ public struct FlareConfig: Equatable, Sendable {
     [hotkeys]
     # Pressing a hotkey focuses/launches the app; pressing it again while focused hides it.
     # Use { app = "Name", toggle = false } to disable hide-on-second-press.
-    "hyper+a" = "Amux"
-    "hyper+s" = "Ghostty"
-    # "hyper+d" = ""
-    "hyper+f" = "Google Chrome"
+    # "hyper+s" = "Safari"
+    # "hyper+t" = "Terminal"
     """
 
     public static func ensureDefaultExists(at url: URL = configFileURL) {

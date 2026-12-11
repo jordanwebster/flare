@@ -1,34 +1,90 @@
+<div align="center">
+
+<img src="docs/icon.png" width="128" alt="Flare icon">
+
 # Flare
 
-Fast, minimal, native macOS launcher for jumping straight to **apps**, **directories**, **System Settings panes**, and **Hyper-key app toggles** — with zero Spotlight/`mds` dependency.
+**A fast, native, keyboard-first launcher for macOS.**
 
-## Features
+Jump to any app, folder, or System Settings pane in a couple of keystrokes.
 
-- **Unified root search:** `documents` puts `~/Documents` at #1; `applications` puts `/Applications` at #1; `light mode` / `dark mode` / `displays` / `night shift` work directly from root search.
-- **Zoxide-inspired ranking:** multi-token path matching (`amux notes`, `amux cr`), own time-decayed frecency DB (`~/.local/state/flare/frecency.json`), plus filtered, log-scaled `zoxide` boost (and `zoxide add` when opening a folder in Ghostty).
-- **Keyboard-first directory actions:**
-  - `↵` — Open folder in **Finder** (or launch/focus app, open Settings pane, apply Light/Dark mode)
-  - `⌘↵` — Open folder in a **new Ghostty tab** (via Ghostty's AppleScript API), or reveal app in Finder
-  - `⌥↵` — Open folder in configured editor
-  - `⇥` / `→` — Drill directly into highlighted directory (`⌫` pops up a level)
-  - `~/` or `/` — Live filesystem path completion anywhere on disk
-  - `⌘C` — Copy path
-  - `⌘Q` — Quit running app
-  - `⌘1`–`⌘9` — Instant jump to row 1–9
-  - `⌃N`/`⌃P`, `⌃J`/`⌃K`, `⌃W`, `⌃U` — Emacs/Vim navigation & line editing
-- **Hyper-key app toggles:** built-in Carbon `RegisterEventHotKey` bindings (`hyper+a/s/d/f`) that focus/launch an app or hide it if already frontmost.
+[![macOS 14+](https://img.shields.io/badge/macOS-14%2B-1d1622)](#install)
+[![Swift 6](https://img.shields.io/badge/Swift-6-ff7430)](Package.swift)
+[![MIT license](https://img.shields.io/badge/license-MIT-ff2453)](LICENSE)
 
-## Build & Install
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/home-dark.jpg">
+  <img src="docs/home-light.jpg" width="820" alt="Flare showing suggested apps, folders, and settings">
+</picture>
+
+</div>
+
+## Why Flare
+
+- **It learns where you go.** Results are ranked by how often and how recently you open them. If you use [zoxide](https://github.com/ajeetdsouza/zoxide), Flare learns from your terminal habits too.
+- **Folders come first.** Open a project in Finder, your terminal, or your editor, or browse your whole disk without touching the mouse.
+- **Settings are one search away.** Type `night shift`, `dns`, or `dark mode` and go straight there.
+- **It doesn't use Spotlight.** Flare keeps its own small index, so it works with Spotlight indexing turned off.
+- **It's private.** Flare makes no network requests and has no analytics or accounts.
+- **It's small.** AppKit and Swift, with no third-party dependencies.
+
+## A closer look
+
+<table>
+<tr>
+<td width="50%"><img src="docs/search.jpg" alt="Searching for “so” across folders, settings, and apps"></td>
+<td width="50%"><img src="docs/browse.jpg" alt="Browsing the contents of a Projects folder"></td>
+</tr>
+<tr>
+<td align="center"><b>Search everything at once.</b><br>Combine words to narrow a path: <code>aurora web</code></td>
+<td align="center"><b>Browse by path.</b><br>Start with <code>~/</code> or <code>/</code>, then press <kbd>⇥</kbd> to go deeper</td>
+</tr>
+</table>
+
+## Install
+
+You need macOS 14 or later and Xcode 16 or later.
 
 ```bash
-make test                # run FlareCore unit tests
-make install             # build release + install ~/Applications/Flare.app
-make install-launchagent # install + auto-start on login
+git clone https://github.com/jordanwebster/flare.git
+cd flare
+make install-launchagent
 ```
+
+This builds Flare, installs it to `~/Applications`, and starts it now and at every login. Use `make run` instead if you don't want it to start at login, and `make uninstall` to remove it.
+
+### Give Flare ⌘Space
+
+Spotlight uses <kbd>⌘</kbd><kbd>Space</kbd> by default. To hand it over:
+
+1. Open **System Settings → Keyboard → Keyboard Shortcuts → Spotlight**.
+2. Turn off **Show Spotlight search**.
+3. Choose **Reload Index & Config** from Flare's menu bar icon.
+
+Or keep Spotlight where it is and set a different `launcher_hotkey` in the [configuration](#configuration).
+
+### Permissions
+
+macOS asks before Flare can look inside folders such as Desktop, Documents, and Downloads, which it needs in order to list the folders within them. It also asks the first time Flare opens a Ghostty tab or switches between light and dark mode.
+
+## Keyboard shortcuts
+
+| Key | Action |
+| --- | --- |
+| <kbd>↵</kbd> | Open the app, folder, or setting |
+| <kbd>⌘</kbd><kbd>↵</kbd> | Open a folder in your terminal, or show an app in Finder |
+| <kbd>⌥</kbd><kbd>↵</kbd> | Open a folder in your editor |
+| <kbd>⇥</kbd> or <kbd>→</kbd> | Browse into a folder |
+| <kbd>⌘</kbd><kbd>C</kbd> | Copy the path |
+| <kbd>⌘</kbd><kbd>Q</kbd> | Quit the selected app |
+| <kbd>⌘</kbd><kbd>1</kbd>–<kbd>9</kbd> | Open a result directly (hold <kbd>⌘</kbd> to see the numbers) |
+| <kbd>↑</kbd><kbd>↓</kbd>, <kbd>⌃</kbd><kbd>P</kbd>/<kbd>N</kbd>, <kbd>⌃</kbd><kbd>K</kbd>/<kbd>J</kbd> | Move the selection |
+| <kbd>⌃</kbd><kbd>W</kbd>, <kbd>⌃</kbd><kbd>U</kbd> | Delete a word, or clear the search |
+| <kbd>esc</kbd> | Close |
 
 ## Configuration
 
-Config lives at `~/.config/flare/config.toml` (auto-created on first run, live-reloaded on save):
+Flare creates `~/.config/flare/config.toml` the first time it runs and reloads it whenever you save.
 
 ```toml
 launcher_hotkey = "cmd+space"
@@ -37,15 +93,30 @@ editor = "Visual Studio Code"
 zoxide_boost = true
 show_menu_bar_icon = true
 
+[folders]
+pinned = ["~", "~/Documents", "~/Downloads", "/Applications"]
+roots = ["~:2", "~/Projects:3"]   # folder:depth
+ignore = ["node_modules", ".git", "target"]
+
 [hotkeys]
-"hyper+a" = "Amux"
-"hyper+s" = "Ghostty"
-# "hyper+d" = ""
-"hyper+f" = "Google Chrome"
+"hyper+s" = "Safari"
+"hyper+t" = { app = "Ghostty", toggle = false }
 ```
 
-## Freeing `⌘Space` from Spotlight
+- **Terminal:** any terminal app that can open a folder works. With [Ghostty](https://ghostty.org) 1.4 or later, Flare opens a new tab in your current window.
+- **Editor:** any app name, or `nvim` to open Neovim in Ghostty.
+- **App hotkeys:** press once to focus or launch an app, and again to hide it. Set `toggle = false` to turn off hiding. `hyper` means <kbd>⌃</kbd><kbd>⌥</kbd><kbd>⇧</kbd><kbd>⌘</kbd> together.
 
-1. Open **System Settings → Keyboard → Keyboard Shortcuts → Spotlight** and uncheck **Show Spotlight search**.
-2. Optionally hide the menu bar icon in **System Settings → Control Center → Spotlight**.
-3. Click **Reload Index & Config** from Flare's menu bar flame icon (or restart Flare).
+## Development
+
+```bash
+make test      # run the tests
+make bundle    # build build/Flare.app
+make install   # build and install to ~/Applications
+```
+
+Builds are signed with your Developer ID or Apple Development certificate if you have one. Without one they are signed ad hoc, which works, but macOS will ask for folder permissions again after every rebuild. Set `SIGN_ID` to choose a certificate yourself.
+
+## License
+
+[MIT](LICENSE) © Jordan Webster
